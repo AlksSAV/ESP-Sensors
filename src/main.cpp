@@ -30,12 +30,17 @@ static const char *TAG = "main";
 
 #define UPDATE_INTERVAL_MS 2000
 
+/* Демо-базовые значения */
+static const float BASE_TEMP = 26.0f;
+static const float BASE_RH   = 45.0f;
+static const float BASE_PRES = 1013.25f;
+
 /* Общие данные сенсоров (для дисплея и веб-сервера) */
 static sensor_data_t sensor_data = {
-    .temperature = 26.0f,
-    .relative_humidity = 45.0f,
+    .temperature = BASE_TEMP,
+    .relative_humidity = BASE_RH,
     .absolute_humidity = 0.0f,
-    .pressure = 1013.25f,
+    .pressure = BASE_PRES,
     .dew_point = 0.0f,
     .mixing_ratio = 0.0f,
     .feels_like = 0.0f
@@ -115,10 +120,34 @@ static float calc_feels_like(float temp_c, float rel_humidity)
     return (hi - 32.0f) * 5.0f / 9.0f;
 }
 
+/*
+ * Имитация показаний датчиков (пока SHT45/BMP581 не подключены):
+ * медленный синусоидальный дрейф вокруг базовых значений + небольшой шум.
+ * Периоды: T ~3.5 мин, RH ~5 мин, P ~12 мин — правдоподобная «погода».
+ */
+static void simulate_sensors(sensor_data_t *sd)
+{
+    static uint32_t tick = 0;
+    tick++;
+    float t = (float)tick * (UPDATE_INTERVAL_MS / 1000.0f);  /* секунды с запуска */
+
+    /* Псевдослучайный шум: детерминированный, дешёвый (LCG-остаток) */
+    float noise = (float)((tick * 1103515245u + 12345u) % 1000) / 1000.0f - 0.5f;
+
+    sd->temperature = BASE_TEMP + 2.0f * sinf(t / 105.0f) + 0.1f * noise;
+    sd->relative_humidity = BASE_RH + 8.0f * sinf(t / 150.0f + 1.0f) + 0.2f * noise;
+    if (sd->relative_humidity < 5.0f) sd->relative_humidity = 5.0f;
+    if (sd->relative_humidity > 98.0f) sd->relative_humidity = 98.0f;
+    sd->pressure = BASE_PRES + 3.0f * sinf(t / 360.0f + 2.0f) + 0.05f * noise;
+}
+
 static void sensor_timer_cb(lv_timer_t *t)
 {
     (void)t;
     char buf[48];
+
+    /* Имитация входных показаний (заменится на реальные SHT45/BMP581) */
+    simulate_sensors(&sensor_data);
 
     /* Считаем давление насыщенного пара и фактическое */
     float e_sat = calc_saturation_vapor_pressure(sensor_data.temperature);
