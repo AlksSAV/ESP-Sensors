@@ -5,6 +5,7 @@
 
 #include "web_server.h"
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <esp_wifi.h>
 #include <esp_event.h>
 #include <esp_http_server.h>
@@ -16,10 +17,9 @@
 #include <freertos/semphr.h>
 
 static const char *TAG = "web_server";
-/* Значения Wi-Fi по умолчанию; могут быть переопределены параметрами web_server_init() */
-static char WIFI_SSID[33] = "Bertovic";
-static char WIFI_PASS[65] = "18072019";
-#define MAX_RETRY       10
+/* Параметры точки доступа (AP); могут быть переопределены web_server_init() */
+static char WIFI_SSID[33] = "ESP-Sensors";
+static char WIFI_PASS[65] = "12345678";
 
 static sensor_data_t g_sensor_data = {0};
 static httpd_handle_t http_server_handle = NULL;
@@ -142,20 +142,16 @@ static const httpd_uri_t uris[] = {
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data) {
-    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
-    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        ESP_LOGW(TAG, "Disconnected, retrying...");
-        esp_wifi_connect();
-    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
-        ip_event_got_ip_t *e = (ip_event_got_ip_t *)event_data;
-        char ip[16];
-        esp_ip4addr_ntoa(&e->ip_info.ip, ip, sizeof(ip));
-        ESP_LOGI(TAG, "Connected! IP: %s", ip);
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STACONNECTED) {
+        wifi_event_ap_staconnected_t *c = (wifi_event_ap_staconnected_t *)event_data;
+        ESP_LOGI(TAG, "Station " MACSTR " joined, AID=%d", MAC2STR(c->mac), c->aid);
+    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STADISCONNECTED) {
+        wifi_event_ap_stadisconnected_t *d = (wifi_event_ap_stadisconnected_t *)event_data;
+        ESP_LOGI(TAG, "Station " MACSTR " left, AID=%d", MAC2STR(d->mac), d->aid);
     }
 }
 
-static esp_err_t wifi_init_sta(void) {
+static esp_err_t wifi_init_ap(void) {
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -164,36 +160,25 @@ static esp_err_t wifi_init_sta(void) {
     ESP_ERROR_CHECK(ret);
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_sta();
+    esp_netif_create_default_wifi_ap();
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL));
+
     wifi_config_t wc = {};
-    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-    strncpy((char *)wc.sta.ssid, WIFI_SSID, sizeof(wc.sta.ssid) - 1);
-    strncpy((char *)wc.sta.password, WIFI_PASS, sizeof(wc.sta.password) - 1);
-    wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
+    strncpy((char *)wc.ap.ssid, WIFI_SSID, sizeof(wc.ap.ssid) - 1);
+    wc.ap.ssid_len = strlen(WIFI_SSID);
+    strncpy((char *)wc.ap.password, WIFI_PASS, sizeof(wc.ap.password) - 1);
+    wc.ap.channel = 1;
+    wc.ap.max_connection = 4;
+    wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wc));
     ESP_ERROR_CHECK(esp_wifi_start());
-    int retry = 0;
-    while (retry < MAX_RETRY) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-        esp_netif_ip_info_t ip_info;
-        if (esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
-            char ip[16];
-            esp_ip4addr_ntoa(&ip_info.ip, ip, sizeof(ip));
-            ESP_LOGI(TAG, "Connected to %s, IP: %s", WIFI_SSID, ip);
-            return ESP_OK;
-        }
-        retry++;
-        ESP_LOGI(TAG, "Connecting to %s... (%d/%d)", WIFI_SSID, retry, MAX_RETRY);
-    }
-    ESP_LOGE(TAG, "Failed to connect to %s", WIFI_SSID);
-    return ESP_FAIL;
+
+    ESP_LOGI(TAG, "AP \"%s\" started. Connect and open http://192.168.4.1", WIFI_SSID);
+    return ESP_OK;
 }
 
 static esp_err_t http_server_start(sensor_data_t *sdata) {
@@ -233,9 +218,10 @@ esp_err_t web_server_init(const char *ssid, const char *password, sensor_data_t 
     if (password != NULL && strlen(password) > 0) {
         strncpy((char *)WIFI_PASS, password, sizeof(WIFI_PASS) - 1);
     }
-    if (wifi_init_sta() != ESP_OK) {
-        ESP_LOGE(TAG, "Wi-Fi init failed, starting without network");
+    if (wifi_init_ap() != ESP_OK) {
+        ESP_LOGE(TAG, "AP init failed");
     }
+    return ESP_OK;
     if (http_server_start(sensor_data) != ESP_OK) {
         ESP_ERROR_CHECK(ESP_FAIL);
     }

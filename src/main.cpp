@@ -276,8 +276,9 @@ extern "C" void app_main(void)
 
     /* Подпись внизу */
     lv_obj_t *footer = lv_label_create(scr);
-    lv_label_set_text(footer, "[demo mode]");
+    lv_label_set_text(footer, "AP: ESP-Sensors\nhttp://192.168.4.1");
     lv_obj_set_style_text_color(footer, lv_color_hex(0x444466), LV_PART_MAIN);
+    lv_obj_set_style_text_align(footer, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(footer, LV_ALIGN_BOTTOM_MID, 0, -10);
 
     /* 3. Таймер LVGL для обновления данных (без гонки — в контексте LVGL) */
@@ -285,10 +286,10 @@ extern "C" void app_main(void)
 
     ESP_LOGI(TAG, "UI ready. Starting LVGL loop");
 
-    /* 4. Инициализация веб-сервера (Wi-Fi + HTTP) */
-    ESP_LOGI(TAG, "Starting web server...");
+    /* 4. Инициализация веб-сервера (SoftAP + HTTP) */
+    ESP_LOGI(TAG, "Starting web server AP...");
     web_server_init(NULL, NULL, &sensor_data);
-    ESP_LOGI(TAG, "Web server ready. Check http://<IP>/");
+    ESP_LOGI(TAG, "Web server AP ready. Connect to \"ESP-Sensors\", open http://192.168.4.1");
 
     /* 5. Главный цикл — lv_timer_handler в той же задаче */
     while (1) {
