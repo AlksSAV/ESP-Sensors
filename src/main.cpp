@@ -1,18 +1,13 @@
 /*
  * Waveshare ESP32-C6-LCD-1.47 Sensor Display Demo
  * 
- * Отображает на дисплее:
- *   - Температура (демо-значение, 26°C)
- *   - Относительная влажность (демо-значение, 45%)
- *   - Абсолютная влажность (расчётная по формуле)
- *   - Давление (демо-значение, 1013.25 hPa)
- *   - Влагосодержание, точка росы, ощущаемая температура (расчётные)
+ * Горизонтальный дисплей 320x172:
+ *   - Верхняя панель: 7 параметров (компактно)
+ *   - Нижняя область: 7 слайдов с автоперелистыванием (5 сек)
  *
- * Веб-сервер на порту 80:
+ * Веб-сервер на порте 80:
  *   / — HTML страница с данными
  *   /api/sensors — JSON API
- *
- * Когда подключишь SHT45 и BMP581 — заменишь демо-данные на реальные.
  */
 
 #include <esp_log.h>
@@ -23,19 +18,21 @@
 #include "lvgl_port.h"
 #include "web_server.h"
 
-/* Декларация используемых шрифтов (LVGL v8 требует LV_FONT_DECLARE) */
+/* Декларация используемых шрифтов */
 LV_FONT_DECLARE(lv_font_montserrat_16);
+LV_FONT_DECLARE(lv_font_montserrat_48);
 
 static const char *TAG = "main";
 
 #define UPDATE_INTERVAL_MS 2000
+#define SLIDE_INTERVAL_MS  5000
 
 /* Демо-базовые значения */
 static const float BASE_TEMP = 26.0f;
 static const float BASE_RH   = 45.0f;
 static const float BASE_PRES = 1013.25f;
 
-/* Общие данные сенсоров (для дисплея и веб-сервера) */
+/* Общие данные сенсоров */
 static sensor_data_t sensor_data = {
     .temperature = BASE_TEMP,
     .relative_humidity = BASE_RH,
@@ -46,20 +43,59 @@ static sensor_data_t sensor_data = {
     .feels_like = 0.0f
 };
 
-/* Указатели на метки (для обновления из таймера) */
-static lv_obj_t *t_label  = NULL;
-static lv_obj_t *h_label  = NULL;
-static lv_obj_t *ah_label = NULL;
-static lv_obj_t *p_label  = NULL;
-static lv_obj_t *x_label  = NULL;
-static lv_obj_t *dew_label = NULL;
-static lv_obj_t *feel_label = NULL;
+/* Метки обзорного экрана */
+static lv_obj_t *overview_labels[7] = {NULL};
+
+/* Слайды */
+static lv_obj_t *slides[7] = {NULL};
+static lv_obj_t *slide_titles[7] = {NULL};
+static lv_obj_t *slide_values[7] = {NULL};
+static int current_slide = 0;
+
+/* Имена параметров */
+static const char *param_names[] = {
+    "Temperature", "Humidity", "Abs. Humidity", "Pressure",
+    "Mixing Ratio", "Dew Point", "Feels Like"
+};
+
+/* Цвета параметров */
+static const lv_color_t param_colors[] = {
+    lv_color_hex(0xFF7777),  /* красный     — T    */
+    lv_color_hex(0x77AAFF),  /* синий       — RH   */
+    lv_color_hex(0x77DDAA),  /* зелёный     — AH   */
+    lv_color_hex(0xFFBB66),  /* оранжевый  — P    */
+    lv_color_hex(0xCC88FF),  /* фиолетовый  — X    */
+    lv_color_hex(0x66D9FF),  /* голубой     — Td   */
+    lv_color_hex(0xFF9955),  /* жёлто-оран — Feel */
+};
 
 /*
- * Расчёт абсолютной влажности (г/м³):
- *   AH = (2.1674 * e) / (273.15 + T)
- *   e = RH/100 * 6.112 * exp(17.62*T / (243.12 + T))
- * e — давление насыщенного пара (гПа/hPa)
+ * Переключение слайда
+ */
+static void switch_to_slide(int idx)
+{
+    if (idx < 0 || idx >= 7) return;
+    if (idx == current_slide) return;
+    
+    /* Скрыть текущий */
+    lv_obj_add_flag(slides[current_slide], LV_OBJ_FLAG_HIDDEN);
+    
+    /* Показать новый */
+    current_slide = idx;
+    lv_obj_clear_flag(slides[current_slide], LV_OBJ_FLAG_HIDDEN);
+}
+
+/*
+ * Автоперелистывание слайдов
+ */
+static void slide_auto_timer_cb(lv_timer_t *tm)
+{
+    (void)tm;
+    switch_to_slide((current_slide + 1) % 7);
+}
+
+/*
+ * Расчёт: давление насыщенного пара (гПа)
  */
 static float calc_saturation_vapor_pressure(float temp_c)
 {
@@ -67,22 +103,18 @@ static float calc_saturation_vapor_pressure(float temp_c)
 }
 
 /*
- * Влагосодержание (g/kg) — масса водяного пара на кг сухого воздуха:
- *   X = 622 * e / (P - e)
- *   e — давление пара (hPa), P — атмосферное давление (hPa)
+ * Влагосодержание (g/kg)
  */
 static float calc_mixing_ratio(float temp_c, float rel_humidity, float pressure)
 {
     float e_sat = calc_saturation_vapor_pressure(temp_c);
-    float e = (rel_humidity / 100.0f) * e_sat;  /* фактическое давление пара */
+    float e = (rel_humidity / 100.0f) * e_sat;
     if (pressure <= e) return 0.0f;
     return 622.0f * e / (pressure - e);
 }
 
 /*
- * Точка росы (°C) — обратная формула Magnus:
- *   Td = 243.12 * gamma / (17.62 - gamma)
- *   gamma = ln(RH/100) + 17.62*T / (243.12 + T)
+ * Точка росы (°C)
  */
 static float calc_dew_point(float temp_c, float rel_humidity)
 {
@@ -94,21 +126,17 @@ static float calc_dew_point(float temp_c, float rel_humidity)
 }
 
 /*
- * Ощущаемая температура (Heat Index, °C):
- * Простая модель: при RH<30% и T<35°C ~ T,
- * при высоких значениях — учитываем влажность.
+ * Ощущаемая температура (Heat Index, °C)
  */
 static float calc_feels_like(float temp_c, float rel_humidity)
 {
     if (temp_c < 27.0f) return temp_c;
-    /* Rothfusz regression (упрощённая, °C → °F → °C) */
     float tf = temp_c * 9.0f / 5.0f + 32.0f;
     float rh = rel_humidity;
     float hi = (-42.379f + 2.04901524f * tf + 10.14333127f * rh
         - 0.22475541f * tf * rh - 0.00683783f * tf * tf
         - 0.05481717f * rh * rh + 0.00122874f * tf * tf * rh
         + 0.00085282f * tf * rh * rh - 0.00000199f * tf * tf * rh * rh);
-    /* Коррекции */
     if (rh < 13.0f && tf >= 80.0f && tf <= 112.0f) {
         float adj = (rh - 13.0f) / 4.0f;
         hi -= adj * (95.0f - tf) * 0.25f;
@@ -121,17 +149,13 @@ static float calc_feels_like(float temp_c, float rel_humidity)
 }
 
 /*
- * Имитация показаний датчиков (пока SHT45/BMP581 не подключены):
- * медленный синусоидальный дрейф вокруг базовых значений + небольшой шум.
- * Периоды: T ~3.5 мин, RH ~5 мин, P ~12 мин — правдоподобная «погода».
+ * Имитация показаний датчиков
  */
 static void simulate_sensors(sensor_data_t *sd)
 {
     static uint32_t tick = 0;
     tick++;
-    float t = (float)tick * (UPDATE_INTERVAL_MS / 1000.0f);  /* секунды с запуска */
-
-    /* Псевдослучайный шум: детерминированный, дешёвый (LCG-остаток) */
+    float t = (float)tick * (UPDATE_INTERVAL_MS / 1000.0f);
     float noise = (float)((tick * 1103515245u + 12345u) % 1000) / 1000.0f - 0.5f;
 
     sd->temperature = BASE_TEMP + 2.0f * sinf(t / 105.0f) + 0.1f * noise;
@@ -141,157 +165,217 @@ static void simulate_sensors(sensor_data_t *sd)
     sd->pressure = BASE_PRES + 3.0f * sinf(t / 360.0f + 2.0f) + 0.05f * noise;
 }
 
-static void sensor_timer_cb(lv_timer_t *t)
+/*
+ * Обновление всех значений (обзор + слайды)
+ */
+static void update_sensor_display(void)
 {
-    (void)t;
     char buf[48];
 
-    /* Имитация входных показаний (заменится на реальные SHT45/BMP581) */
+    /* Имитация */
     simulate_sensors(&sensor_data);
 
-    /* Считаем давление насыщенного пара и фактическое */
+    /* Расчёт производных */
     float e_sat = calc_saturation_vapor_pressure(sensor_data.temperature);
     float e = (sensor_data.relative_humidity / 100.0f) * e_sat;
-
-    /* Обновляем данные (эта задача — единственный производитель) */
     sensor_data.absolute_humidity = (2.1674f * e) / (273.15f + sensor_data.temperature);
     sensor_data.mixing_ratio = calc_mixing_ratio(
-        sensor_data.temperature,
-        sensor_data.relative_humidity,
-        sensor_data.pressure
-    );
-    sensor_data.dew_point = calc_dew_point(
-        sensor_data.temperature,
-        sensor_data.relative_humidity
-    );
-    sensor_data.feels_like = calc_feels_like(
-        sensor_data.temperature,
-        sensor_data.relative_humidity
-    );
+        sensor_data.temperature, sensor_data.relative_humidity, sensor_data.pressure);
+    sensor_data.dew_point = calc_dew_point(sensor_data.temperature, sensor_data.relative_humidity);
+    sensor_data.feels_like = calc_feels_like(sensor_data.temperature, sensor_data.relative_humidity);
 
-    /* Публикуем снимок для веб-сервера (защищённый доступ внутри компонента) */
+    /* Публикация для веб-сервера */
     web_server_set_sensors(&sensor_data);
 
-    /* Дисплей */
-    snprintf(buf, sizeof(buf), "T: %+.1f C", sensor_data.temperature);
-    lv_label_set_text(t_label, buf);
+    /* ---- Обзорная панель (верхние компактные метки) ---- */
+    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.temperature);
+    lv_label_set_text(overview_labels[0], buf);
 
-    snprintf(buf, sizeof(buf), "RH: %.1f %%", sensor_data.relative_humidity);
-    lv_label_set_text(h_label, buf);
+    snprintf(buf, sizeof(buf), "%.1f%%", sensor_data.relative_humidity);
+    lv_label_set_text(overview_labels[1], buf);
 
-    snprintf(buf, sizeof(buf), "AH: %.2f g/m3", sensor_data.absolute_humidity);
-    lv_label_set_text(ah_label, buf);
+    snprintf(buf, sizeof(buf), "%.2f", sensor_data.absolute_humidity);
+    lv_label_set_text(overview_labels[2], buf);
 
-    snprintf(buf, sizeof(buf), "P: %.1f hPa", sensor_data.pressure);
-    lv_label_set_text(p_label, buf);
+    snprintf(buf, sizeof(buf), "%.1f hPa", sensor_data.pressure);
+    lv_label_set_text(overview_labels[3], buf);
 
-    snprintf(buf, sizeof(buf), "X: %.1f g/kg", sensor_data.mixing_ratio);
-    lv_label_set_text(x_label, buf);
+    snprintf(buf, sizeof(buf), "%.1f", sensor_data.mixing_ratio);
+    lv_label_set_text(overview_labels[4], buf);
 
-    snprintf(buf, sizeof(buf), "Td: %+.1f C", sensor_data.dew_point);
-    lv_label_set_text(dew_label, buf);
+    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.dew_point);
+    lv_label_set_text(overview_labels[5], buf);
 
-    snprintf(buf, sizeof(buf), "Feel: %+.1f C", sensor_data.feels_like);
-    lv_label_set_text(feel_label, buf);
+    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.feels_like);
+    lv_label_set_text(overview_labels[6], buf);
+
+    /* ---- Слайды (большие значения, однострочно) ---- */
+    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.temperature);
+    lv_label_set_text(slide_values[0], buf);
+
+    snprintf(buf, sizeof(buf), "%.1f%%", sensor_data.relative_humidity);
+    lv_label_set_text(slide_values[1], buf);
+
+    snprintf(buf, sizeof(buf), "%.2f g/m3", sensor_data.absolute_humidity);
+    lv_label_set_text(slide_values[2], buf);
+
+    snprintf(buf, sizeof(buf), "%.1f hPa", sensor_data.pressure);
+    lv_label_set_text(slide_values[3], buf);
+
+    snprintf(buf, sizeof(buf), "%.1f g/kg", sensor_data.mixing_ratio);
+    lv_label_set_text(slide_values[4], buf);
+
+    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.dew_point);
+    lv_label_set_text(slide_values[5], buf);
+
+    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.feels_like);
+    lv_label_set_text(slide_values[6], buf);
+}
+
+/*
+ * Создание обзорной панели (верхняя полоса)
+ */
+static lv_obj_t *create_overview_panel(void)
+{
+    lv_obj_t *panel = lv_obj_create(lv_scr_act());
+    lv_obj_set_size(panel, LCD_WIDTH, 50);
+    lv_obj_set_pos(panel, 0, 0);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x111122), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(panel, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(panel, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(panel, 2, LV_PART_MAIN);
+
+    /* Горизонтальная раскладка с wrap */
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    /* 7 компактных меток */
+    const char *labels[] = {"--.-°C", "--.-%", "--.2f", "---. hPa", "--.1f", "--.-°C", "--.-°C"};
+    (void)labels; /* форматы разные, задаём явно ниже */
+
+    overview_labels[0] = lv_label_create(panel);
+    lv_label_set_text(overview_labels[0], "--.-°C");
+    lv_obj_set_style_text_color(overview_labels[0], param_colors[0], LV_PART_MAIN);
+    lv_obj_set_style_text_font(overview_labels[0], &lv_font_montserrat_16, LV_PART_MAIN);
+
+    overview_labels[1] = lv_label_create(panel);
+    lv_label_set_text(overview_labels[1], "--.-%");
+    lv_obj_set_style_text_color(overview_labels[1], param_colors[1], LV_PART_MAIN);
+    lv_obj_set_style_text_font(overview_labels[1], &lv_font_montserrat_16, LV_PART_MAIN);
+
+    overview_labels[2] = lv_label_create(panel);
+    lv_label_set_text(overview_labels[2], "--.2f");
+    lv_obj_set_style_text_color(overview_labels[2], param_colors[2], LV_PART_MAIN);
+    lv_obj_set_style_text_font(overview_labels[2], &lv_font_montserrat_16, LV_PART_MAIN);
+
+    overview_labels[3] = lv_label_create(panel);
+    lv_label_set_text(overview_labels[3], "---. hPa");
+    lv_obj_set_style_text_color(overview_labels[3], param_colors[3], LV_PART_MAIN);
+    lv_obj_set_style_text_font(overview_labels[3], &lv_font_montserrat_16, LV_PART_MAIN);
+
+    overview_labels[4] = lv_label_create(panel);
+    lv_label_set_text(overview_labels[4], "--.1f");
+    lv_obj_set_style_text_color(overview_labels[4], param_colors[4], LV_PART_MAIN);
+    lv_obj_set_style_text_font(overview_labels[4], &lv_font_montserrat_16, LV_PART_MAIN);
+
+    overview_labels[5] = lv_label_create(panel);
+    lv_label_set_text(overview_labels[5], "--.-°C");
+    lv_obj_set_style_text_color(overview_labels[5], param_colors[5], LV_PART_MAIN);
+    lv_obj_set_style_text_font(overview_labels[5], &lv_font_montserrat_16, LV_PART_MAIN);
+
+    overview_labels[6] = lv_label_create(panel);
+    lv_label_set_text(overview_labels[6], "--.-°C");
+    lv_obj_set_style_text_color(overview_labels[6], param_colors[6], LV_PART_MAIN);
+    lv_obj_set_style_text_font(overview_labels[6], &lv_font_montserrat_16, LV_PART_MAIN);
+
+    return panel;
+}
+
+/*
+ * Создание слайдов (нижняя область экрана)
+ * Один параметр = одна строка: большое значение + размерность
+ */
+static void create_slides(void)
+{
+    for (int i = 0; i < 7; i++) {
+        /* Контейнер слайда — ниже обзорной панели (y = 50) */
+        slides[i] = lv_obj_create(lv_scr_act());
+        lv_obj_set_size(slides[i], LCD_WIDTH, LCD_HEIGHT - 50);
+        lv_obj_set_pos(slides[i], 0, 50);
+        lv_obj_set_style_bg_color(slides[i], lv_color_hex(0x0A0A1A), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(slides[i], LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_width(slides[i], 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(slides[i], 0, LV_PART_MAIN);
+
+        /* Вертикальная flex-раскладка: центр по вертикали */
+        lv_obj_set_flex_flow(slides[i], LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(slides[i], LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+        /* Большое значение + единицы в одну строку */
+        slide_values[i] = lv_label_create(slides[i]);
+        lv_label_set_text(slide_values[i], "---.---");
+        lv_obj_set_style_text_color(slide_values[i], param_colors[i], LV_PART_MAIN);
+        lv_obj_set_style_text_font(slide_values[i], &lv_font_montserrat_36, LV_PART_MAIN);
+        lv_obj_set_style_text_align(slide_values[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+
+        /* Подпись — маленькая, внизу */
+        slide_titles[i] = lv_label_create(slides[i]);
+        lv_label_set_text(slide_titles[i], param_names[i]);
+        lv_obj_set_style_text_color(slide_titles[i], lv_color_hex(0x555577), LV_PART_MAIN);
+        lv_obj_set_style_text_font(slide_titles[i], &lv_font_montserrat_16, LV_PART_MAIN);
+        lv_obj_set_style_text_align(slide_titles[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+
+        /* Скрыть все, кроме первого */
+        if (i != 0) {
+            lv_obj_add_flag(slides[i], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+/*
+ * Таймер обновления данных
+ */
+static void data_update_timer_cb(lv_timer_t *tm)
+{
+    (void)tm;
+    update_sensor_display();
 }
 
 extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "=== ESP32-C6 Sensor Display Demo ===");
 
-    /* 1. Дисплей + LVGL (без запуска задачи!) */
+    /* 1. Дисплей + LVGL */
     if (lvgl_port_init() != ESP_OK) {
         ESP_LOGE(TAG, "LVGL init failed");
         return;
     }
 
-    /* 2. Создаём UI ПОСЛЕ инициализации, ДО запуска lv_timer_handler */
+    /* 2. Фон экрана */
     lv_obj_t *scr = lv_scr_act();
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0A0A1A), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
 
-    /* Заголовок */
-    lv_obj_t *title = lv_label_create(scr);
-    lv_label_set_text(title, "ESP32-C6 Monitor");
-    lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
+    /* 3. Обзорная панель (верх, 50px) */
+    create_overview_panel();
 
-    /* Разделитель */
-    lv_obj_t *sep = lv_line_create(scr);
-    static lv_point_t pts[] = { {5, 34}, {LCD_WIDTH - 5, 34} };
-    lv_line_set_points(sep, pts, 2);
-    lv_obj_set_style_line_color(sep, lv_color_hex(0x333355), LV_PART_MAIN);
-    lv_obj_set_style_line_width(sep, 1, LV_PART_MAIN);
-    lv_obj_align(sep, LV_ALIGN_TOP_MID, 0, 36);
+    /* 4. Слайды (нижняя область, 122px) */
+    create_slides();
 
-    /* Строка 1 — Температура */
-    t_label = lv_label_create(scr);
-    lv_label_set_text(t_label, "T: --.- C");
-    lv_obj_set_style_text_color(t_label, lv_color_hex(0xFF7777), LV_PART_MAIN);
-    lv_obj_set_style_text_font(t_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(t_label, LV_ALIGN_TOP_LEFT, 12, 52);
+    /* 5. Таймер обновления данных */
+    lv_timer_create(data_update_timer_cb, UPDATE_INTERVAL_MS, NULL);
 
-    /* Строка 2 — Относительная влажность */
-    h_label = lv_label_create(scr);
-    lv_label_set_text(h_label, "RH: --.- %");
-    lv_obj_set_style_text_color(h_label, lv_color_hex(0x77AAFF), LV_PART_MAIN);
-    lv_obj_set_style_text_font(h_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(h_label, LV_ALIGN_TOP_LEFT, 12, 80);
+    /* 6. Таймер автоперелистывания */
+    lv_timer_create(slide_auto_timer_cb, SLIDE_INTERVAL_MS, NULL);
 
-    /* Строка 3 — Абсолютная влажность */
-    ah_label = lv_label_create(scr);
-    lv_label_set_text(ah_label, "AH: --.- g/m3");
-    lv_obj_set_style_text_color(ah_label, lv_color_hex(0x77DDAA), LV_PART_MAIN);
-    lv_obj_set_style_text_font(ah_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(ah_label, LV_ALIGN_TOP_LEFT, 12, 108);
+    ESP_LOGI(TAG, "UI ready (%dx%d). Starting LVGL loop", LCD_WIDTH, LCD_HEIGHT);
 
-    /* Строка 4 — Давление */
-    p_label = lv_label_create(scr);
-    lv_label_set_text(p_label, "P: ---.- hPa");
-    lv_obj_set_style_text_color(p_label, lv_color_hex(0xFFBB66), LV_PART_MAIN);
-    lv_obj_set_style_text_font(p_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(p_label, LV_ALIGN_TOP_LEFT, 12, 136);
-
-    /* Строка 5 — Влагосодержание */
-    x_label = lv_label_create(scr);
-    lv_label_set_text(x_label, "X: --.- g/kg");
-    lv_obj_set_style_text_color(x_label, lv_color_hex(0xCC88FF), LV_PART_MAIN);
-    lv_obj_set_style_text_font(x_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(x_label, LV_ALIGN_TOP_LEFT, 12, 164);
-
-    /* Строка 6 — Точка росы */
-    dew_label = lv_label_create(scr);
-    lv_label_set_text(dew_label, "Td: --.- C");
-    lv_obj_set_style_text_color(dew_label, lv_color_hex(0x66D9FF), LV_PART_MAIN);
-    lv_obj_set_style_text_font(dew_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(dew_label, LV_ALIGN_TOP_LEFT, 12, 192);
-
-    /* Строка 7 — Ощущаемая температура */
-    feel_label = lv_label_create(scr);
-    lv_label_set_text(feel_label, "Feel: --.- C");
-    lv_obj_set_style_text_color(feel_label, lv_color_hex(0xFF9955), LV_PART_MAIN);
-    lv_obj_set_style_text_font(feel_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(feel_label, LV_ALIGN_TOP_LEFT, 12, 220);
-
-    /* Подпись внизу */
-    lv_obj_t *footer = lv_label_create(scr);
-    lv_label_set_text(footer, "AP: ESP-Sensors\nhttp://192.168.4.1");
-    lv_obj_set_style_text_color(footer, lv_color_hex(0x444466), LV_PART_MAIN);
-    lv_obj_set_style_text_align(footer, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_align(footer, LV_ALIGN_BOTTOM_MID, 0, -10);
-
-    /* 3. Таймер LVGL для обновления данных (без гонки — в контексте LVGL) */
-    lv_timer_create(sensor_timer_cb, UPDATE_INTERVAL_MS, NULL);
-
-    ESP_LOGI(TAG, "UI ready. Starting LVGL loop");
-
-    /* 4. Инициализация веб-сервера (SoftAP + HTTP) */
-    ESP_LOGI(TAG, "Starting web server AP...");
+    /* 7. Веб-сервер (SoftAP) */
     web_server_init(NULL, NULL, &sensor_data);
     ESP_LOGI(TAG, "Web server AP ready. Connect to \"ESP-Sensors\", open http://192.168.4.1");
 
-    /* 5. Главный цикл — lv_timer_handler в той же задаче */
+    /* 8. Главный цикл */
     while (1) {
         lv_timer_handler();
         vTaskDelay(pdMS_TO_TICKS(5));

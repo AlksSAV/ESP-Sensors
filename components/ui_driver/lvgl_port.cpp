@@ -14,7 +14,7 @@
 
 static const char *TAG = "lvgl_port";
 
-/* Draw buffer — два буфера по 172x40 (RGB565, 16 bit) */
+/* Draw buffer — два буфера по 320x40 (RGB565, 16 bit) */
 #define DRAW_BUF_WIDTH  LCD_WIDTH
 #define DRAW_BUF_HEIGHT 40
 #define DRAW_BUF_SIZE   (DRAW_BUF_WIDTH * DRAW_BUF_HEIGHT)

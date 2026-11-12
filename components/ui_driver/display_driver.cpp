@@ -48,9 +48,9 @@ static esp_err_t lcd_init_commands(void)
     lcd_spi_write_command(0x11);
     vTaskDelay(pdMS_TO_TICKS(120));
 
-    /* Memory Access Control — RGB, слева-направо, сверху-вниз */
+    /* Memory Access Control — RGB, поворот 90° (портрет → ландшафт) */
     lcd_spi_write_command(0x36);
-    uint8_t mac = 0x00;
+    uint8_t mac = 0x60;  /* MX=0, MY=1, MV=1, ML=0, RGB=1 → 90° */
     lcd_spi_write_data(&mac, 1);
 
     /* Pixel Format Set — 16 bit (RGB565) */
@@ -99,7 +99,7 @@ static esp_err_t lcd_init_commands(void)
  * чтобы не превышать аппаратный лимит SPI (16KB) */
 static void lcd_fill_screen(uint16_t color)
 {
-    size_t stripe_w = LCD_WIDTH;          /* 172 */
+    size_t stripe_w = LCD_WIDTH;          /* 320 */
     size_t stripe_h = 40;                 /* строк за раз */
     size_t px = stripe_w * stripe_h;      /* 6880 пикселей */
     uint16_t *buf = (uint16_t *)heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);

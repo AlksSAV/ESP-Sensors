@@ -21,12 +21,12 @@
 #define LCD_PIN_BL 22
 
 #define LCD_BACKLIGHT_BRIGHTNESS 128  /* 50% brightness (0-255) */
-#define LCD_WIDTH 172
-#define LCD_HEIGHT 320
+#define LCD_WIDTH  320   /* горизонтальная ось (поворот 90°) */
+#define LCD_HEIGHT 172   /* вертикальная ось (поворот 90°) */
 
 /* ST7789 имеет GRAM 240x320, а видимая область 172x320 -> смещение по X */
-#define LCD_OFFSET_X 34
-#define LCD_OFFSET_Y 0
+#define LCD_OFFSET_X 0
+#define LCD_OFFSET_Y 34
 
 esp_err_t display_init(void);
 esp_err_t display_backlight_set(uint8_t brightness);
