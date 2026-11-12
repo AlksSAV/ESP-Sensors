@@ -19,8 +19,11 @@
 #include "web_server.h"
 
 /* Декларация используемых шрифтов */
-LV_FONT_DECLARE(lv_font_montserrat_16);
+LV_FONT_DECLARE(lv_font_montserrat_14);
 LV_FONT_DECLARE(lv_font_montserrat_48);
+
+/* Высота обзорной панели: 3 ряда по меткам */
+#define OVERVIEW_H 60
 
 static const char *TAG = "main";
 
@@ -194,13 +197,13 @@ static void update_sensor_display(void)
     snprintf(buf, sizeof(buf), "%.1f%%", sensor_data.relative_humidity);
     lv_label_set_text(overview_labels[1], buf);
 
-    snprintf(buf, sizeof(buf), "%.2f", sensor_data.absolute_humidity);
+    snprintf(buf, sizeof(buf), "%.2f g/m3", sensor_data.absolute_humidity);
     lv_label_set_text(overview_labels[2], buf);
 
     snprintf(buf, sizeof(buf), "%.1f hPa", sensor_data.pressure);
     lv_label_set_text(overview_labels[3], buf);
 
-    snprintf(buf, sizeof(buf), "%.1f", sensor_data.mixing_ratio);
+    snprintf(buf, sizeof(buf), "%.1f g/kg", sensor_data.mixing_ratio);
     lv_label_set_text(overview_labels[4], buf);
 
     snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.dew_point);
@@ -234,60 +237,44 @@ static void update_sensor_display(void)
 
 /*
  * Создание обзорной панели (верхняя полоса)
+ * Фиксированная сетка 3 колонки × 3 строки: 7 параметров +Feel по центру нижней строки.
+ * Сетка (а не flex-wrap) даёт стабильные ряды: ячейки не «прыгают» при смене ширины текста.
  */
 static lv_obj_t *create_overview_panel(void)
 {
     lv_obj_t *panel = lv_obj_create(lv_scr_act());
-    lv_obj_set_size(panel, LCD_WIDTH, 50);
+    lv_obj_set_size(panel, LCD_WIDTH, OVERVIEW_H);
     lv_obj_set_pos(panel, 0, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x111122), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(panel, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(panel, 2, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(panel, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(panel, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(panel, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(panel, 0, LV_PART_MAIN);
 
-    /* Горизонтальная раскладка с wrap */
-    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    static lv_coord_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static lv_coord_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    lv_obj_set_grid_dsc_array(panel, col_dsc, row_dsc);
 
-    /* 7 компактных меток */
-    const char *labels[] = {"--.-°C", "--.-%", "--.2f", "---. hPa", "--.1f", "--.-°C", "--.-°C"};
-    (void)labels; /* форматы разные, задаём явно ниже */
+    /* Порядок в сетке: (row, col) для каждого из 7 параметров */
+    static const int8_t grid_row[] = {0, 0, 0, 1, 1, 1, 2};
+    static const int8_t grid_col[] = {0, 1, 2, 0, 1, 2, 0};
+    static const int8_t grid_span[] = {1, 1, 1, 1, 1, 1, 3};
 
-    overview_labels[0] = lv_label_create(panel);
-    lv_label_set_text(overview_labels[0], "--.-°C");
-    lv_obj_set_style_text_color(overview_labels[0], param_colors[0], LV_PART_MAIN);
-    lv_obj_set_style_text_font(overview_labels[0], &lv_font_montserrat_16, LV_PART_MAIN);
+    const char *placeholder[] = {
+        "--.-°C", "--.-%", "--.--g/m3", "--.-hPa", "--.-g/kg", "--.-°C", "--.-°C"
+    };
 
-    overview_labels[1] = lv_label_create(panel);
-    lv_label_set_text(overview_labels[1], "--.-%");
-    lv_obj_set_style_text_color(overview_labels[1], param_colors[1], LV_PART_MAIN);
-    lv_obj_set_style_text_font(overview_labels[1], &lv_font_montserrat_16, LV_PART_MAIN);
-
-    overview_labels[2] = lv_label_create(panel);
-    lv_label_set_text(overview_labels[2], "--.2f");
-    lv_obj_set_style_text_color(overview_labels[2], param_colors[2], LV_PART_MAIN);
-    lv_obj_set_style_text_font(overview_labels[2], &lv_font_montserrat_16, LV_PART_MAIN);
-
-    overview_labels[3] = lv_label_create(panel);
-    lv_label_set_text(overview_labels[3], "---. hPa");
-    lv_obj_set_style_text_color(overview_labels[3], param_colors[3], LV_PART_MAIN);
-    lv_obj_set_style_text_font(overview_labels[3], &lv_font_montserrat_16, LV_PART_MAIN);
-
-    overview_labels[4] = lv_label_create(panel);
-    lv_label_set_text(overview_labels[4], "--.1f");
-    lv_obj_set_style_text_color(overview_labels[4], param_colors[4], LV_PART_MAIN);
-    lv_obj_set_style_text_font(overview_labels[4], &lv_font_montserrat_16, LV_PART_MAIN);
-
-    overview_labels[5] = lv_label_create(panel);
-    lv_label_set_text(overview_labels[5], "--.-°C");
-    lv_obj_set_style_text_color(overview_labels[5], param_colors[5], LV_PART_MAIN);
-    lv_obj_set_style_text_font(overview_labels[5], &lv_font_montserrat_16, LV_PART_MAIN);
-
-    overview_labels[6] = lv_label_create(panel);
-    lv_label_set_text(overview_labels[6], "--.-°C");
-    lv_obj_set_style_text_color(overview_labels[6], param_colors[6], LV_PART_MAIN);
-    lv_obj_set_style_text_font(overview_labels[6], &lv_font_montserrat_16, LV_PART_MAIN);
+    for (int i = 0; i < 7; i++) {
+        overview_labels[i] = lv_label_create(panel);
+        lv_label_set_text(overview_labels[i], placeholder[i]);
+        lv_obj_set_style_text_color(overview_labels[i], param_colors[i], LV_PART_MAIN);
+        lv_obj_set_style_text_font(overview_labels[i], &lv_font_montserrat_14, LV_PART_MAIN);
+        lv_obj_set_style_text_align(overview_labels[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_grid_cell(overview_labels[i],
+                             LV_GRID_ALIGN_STRETCH, grid_col[i], grid_span[i],
+                             LV_GRID_ALIGN_CENTER, grid_row[i], 1);
+    }
 
     return panel;
 }
@@ -299,10 +286,10 @@ static lv_obj_t *create_overview_panel(void)
 static void create_slides(void)
 {
     for (int i = 0; i < 7; i++) {
-        /* Контейнер слайда — ниже обзорной панели (y = 50) */
+        /* Контейнер слайда — ниже обзорной панели */
         slides[i] = lv_obj_create(lv_scr_act());
-        lv_obj_set_size(slides[i], LCD_WIDTH, LCD_HEIGHT - 50);
-        lv_obj_set_pos(slides[i], 0, 50);
+        lv_obj_set_size(slides[i], LCD_WIDTH, LCD_HEIGHT - OVERVIEW_H);
+        lv_obj_set_pos(slides[i], 0, OVERVIEW_H);
         lv_obj_set_style_bg_color(slides[i], lv_color_hex(0x0A0A1A), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(slides[i], LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_border_width(slides[i], 0, LV_PART_MAIN);
@@ -316,14 +303,14 @@ static void create_slides(void)
         slide_values[i] = lv_label_create(slides[i]);
         lv_label_set_text(slide_values[i], "---.---");
         lv_obj_set_style_text_color(slide_values[i], param_colors[i], LV_PART_MAIN);
-        lv_obj_set_style_text_font(slide_values[i], &lv_font_montserrat_36, LV_PART_MAIN);
+        lv_obj_set_style_text_font(slide_values[i], &lv_font_montserrat_48, LV_PART_MAIN);
         lv_obj_set_style_text_align(slide_values[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
         /* Подпись — маленькая, внизу */
         slide_titles[i] = lv_label_create(slides[i]);
         lv_label_set_text(slide_titles[i], param_names[i]);
         lv_obj_set_style_text_color(slide_titles[i], lv_color_hex(0x555577), LV_PART_MAIN);
-        lv_obj_set_style_text_font(slide_titles[i], &lv_font_montserrat_16, LV_PART_MAIN);
+        lv_obj_set_style_text_font(slide_titles[i], &lv_font_montserrat_14, LV_PART_MAIN);
         lv_obj_set_style_text_align(slide_titles[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
         /* Скрыть все, кроме первого */
