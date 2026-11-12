@@ -220,10 +220,11 @@ esp_err_t web_server_init(const char *ssid, const char *password, sensor_data_t 
     }
     if (wifi_init_ap() != ESP_OK) {
         ESP_LOGE(TAG, "AP init failed");
+        return ESP_FAIL;
     }
-    return ESP_OK;
     if (http_server_start(sensor_data) != ESP_OK) {
-        ESP_ERROR_CHECK(ESP_FAIL);
+        ESP_LOGE(TAG, "HTTP server start failed");
+        return ESP_FAIL;
     }
     return ESP_OK;
 }
