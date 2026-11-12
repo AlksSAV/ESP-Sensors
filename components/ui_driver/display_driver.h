@@ -20,7 +20,7 @@
 #define LCD_PIN_RST 21
 #define LCD_PIN_BL 22
 
-#define LCD_BACKLIGHT_BRIGHTNESS 128  /* 50% brightness (0-255) */
+#define LCD_BACKLIGHT_BRIGHTNESS 75  /* ~30% brightness (0-255) — продление жизни подсветке */
 #define LCD_WIDTH  320   /* горизонтальная ось (поворот 90°) */
 #define LCD_HEIGHT 172   /* вертикальная ось (поворот 90°) */
 
