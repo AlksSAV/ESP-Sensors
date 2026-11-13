@@ -11,6 +11,7 @@
  */
 
 #include <esp_log.h>
+#include <driver/gpio.h>
 #include <math.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -28,7 +29,14 @@ LV_FONT_DECLARE(lv_font_montserrat_48);
 static const char *TAG = "main";
 
 #define UPDATE_INTERVAL_MS 2000
-#define SLIDE_INTERVAL_MS  5000
+#define SLIDE_INTERVAL_MS  20000  /* автоперелистывание раз в 20 сек */
+
+/* BOOT-кнопка платы (GPIO9, подтянута к 3.3V, нажатие — низкий уровень) */
+#define BOOT_BTN_GPIO      9
+#define BTN_DEBOUNCE_MS    50
+
+/* Гашение подсветки при простое: 3 минуты без нажатий */
+#define SCREEN_TIMEOUT_MS  (3 * 60 * 1000)
 
 /* Демо-базовые значения */
 static const float BASE_TEMP = 26.0f;
@@ -89,10 +97,58 @@ static void switch_to_slide(int idx)
 /*
  * Автоперелистывание слайдов
  */
+static lv_timer_t *slide_timer = NULL;
+
 static void slide_auto_timer_cb(lv_timer_t *tm)
 {
     (void)tm;
     switch_to_slide((current_slide + 1) % 6);
+}
+
+/*
+ * Нажатие BOOT: листаем вперёд и заново запускаем отсчёт автоперелистывания,
+ * иначе автолист «догонит» только что выбранный слайд.
+ */
+static void boot_button_next_slide(void)
+{
+    switch_to_slide((current_slide + 1) % 6);
+    if (slide_timer != NULL) {
+        lv_timer_reset(slide_timer);
+    }
+}
+
+/* Состояние экрана: подсветка выключена по таймауту простоя */
+static bool screen_asleep = false;
+static uint32_t last_activity_tick = 0;
+
+static void screen_wake(void)
+{
+    if (screen_asleep) {
+        display_backlight_set(LCD_BACKLIGHT_BRIGHTNESS);
+        screen_asleep = false;
+    }
+    last_activity_tick = lv_tick_get();
+}
+
+static void screen_sleep(void)
+{
+    if (!screen_asleep) {
+        display_backlight_set(0);
+        screen_asleep = true;
+    }
+}
+
+/*
+ * Таймер простоя: гасит подсветку после SCREEN_TIMEOUT_MS без нажатий.
+ */
+static void screen_idle_timer_cb(lv_timer_t *tm)
+{
+    (void)tm;
+    if (!screen_asleep &&
+        (uint32_t)(lv_tick_get() - last_activity_tick) >= SCREEN_TIMEOUT_MS) {
+        ESP_LOGI(TAG, "No activity for %d s - backlight off", SCREEN_TIMEOUT_MS / 1000);
+        screen_sleep();
+    }
 }
 
 /*
@@ -293,6 +349,55 @@ static void data_update_timer_cb(lv_timer_t *tm)
     update_sensor_display();
 }
 
+/*
+ * Кнопка BOOT: опрос с антидребезгом в таймере LVGL.
+ * Прерывания не используем — кнопка нажимается редко, а опрос каждые 20 мс
+ * не создаёт нагрузки и не требует ISR-безопасной работы с LVGL.
+ */
+static void boot_button_timer_cb(lv_timer_t *tm)
+{
+    (void)tm;
+    static bool last_pressed = false;
+    static bool pending = false;
+    static uint32_t press_start = 0;
+
+    bool pressed = (gpio_get_level((gpio_num_t)BOOT_BTN_GPIO) == 0);
+
+    if (pressed && !last_pressed) {
+        /* Фронт нажатия — запоминаем время, сработаем после антидребезга */
+        press_start = lv_tick_get();
+        pending = true;
+    } else if (!pressed && last_pressed) {
+        /* Отпустили — ждём следующего нажатия */
+        pending = false;
+    } else if (pressed && pending &&
+               (uint32_t)(lv_tick_get() - press_start) >= BTN_DEBOUNCE_MS) {
+        /* Нажатие подтверждено. Если экран спит — только будим,
+         * иначе листаем слайд и продлеваем активность. */
+        if (screen_asleep) {
+            ESP_LOGI(TAG, "BOOT pressed - wake up");
+            screen_wake();
+        } else {
+            boot_button_next_slide();
+            last_activity_tick = lv_tick_get();
+        }
+        pending = false;
+    }
+
+    last_pressed = pressed;
+}
+
+static void boot_button_init(void)
+{
+    gpio_config_t cfg = {};
+    cfg.pin_bit_mask = (1ULL << BOOT_BTN_GPIO);
+    cfg.mode = GPIO_MODE_INPUT;
+    cfg.pull_up_en = GPIO_PULLUP_ENABLE;
+    cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    cfg.intr_type = GPIO_INTR_DISABLE;
+    ESP_ERROR_CHECK(gpio_config(&cfg));
+}
+
 extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "=== ESP32-C6 Sensor Display Demo ===");
@@ -317,16 +422,24 @@ extern "C" void app_main(void)
     /* 5. Таймер обновления данных */
     lv_timer_create(data_update_timer_cb, UPDATE_INTERVAL_MS, NULL);
 
-    /* 6. Таймер автоперелистывания */
-    lv_timer_create(slide_auto_timer_cb, SLIDE_INTERVAL_MS, NULL);
+    /* 6. Таймер автоперелистывания (раз в 20 сек) */
+    slide_timer = lv_timer_create(slide_auto_timer_cb, SLIDE_INTERVAL_MS, NULL);
+
+    /* 7. Кнопка BOOT — ручное перелистывание без ожидания */
+    boot_button_init();
+    lv_timer_create(boot_button_timer_cb, 20, NULL);
+
+    /* 8. Таймер простоя: гасим подсветку через 3 минуты без нажатий */
+    last_activity_tick = lv_tick_get();
+    lv_timer_create(screen_idle_timer_cb, 1000, NULL);
 
     ESP_LOGI(TAG, "UI ready (%dx%d). Starting LVGL loop", LCD_WIDTH, LCD_HEIGHT);
 
-    /* 7. Веб-сервер (SoftAP) */
+    /* 9. Веб-сервер (SoftAP) */
     web_server_init(NULL, NULL, &sensor_data);
     ESP_LOGI(TAG, "Web server AP ready. Connect to \"ESP-Sensors\", open http://192.168.4.1");
 
-    /* 8. Главный цикл */
+    /* 10. Главный цикл */
     while (1) {
         lv_timer_handler();
         vTaskDelay(pdMS_TO_TICKS(5));
