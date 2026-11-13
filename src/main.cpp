@@ -2,8 +2,8 @@
  * Waveshare ESP32-C6-LCD-1.47 Sensor Display Demo
  * 
  * Горизонтальный дисплей 320x172:
- *   - Верхняя панель: 7 параметров (компактно)
- *   - Нижняя область: 7 слайдов с автоперелистыванием (5 сек)
+ *   - Верхняя панель: 6 параметров (сетка 3×2)
+ *   - Нижняя область: 6 слайдов с автоперелистыванием (5 сек)
  *
  * Веб-сервер на порте 80:
  *   / — HTML страница с данными
@@ -22,8 +22,8 @@
 LV_FONT_DECLARE(lv_font_montserrat_14);
 LV_FONT_DECLARE(lv_font_montserrat_48);
 
-/* Высота обзорной панели: 3 ряда по меткам */
-#define OVERVIEW_H 60
+/* Высота обзорной панели: 2 ряда по меткам */
+#define OVERVIEW_H 40
 
 static const char *TAG = "main";
 
@@ -42,34 +42,32 @@ static sensor_data_t sensor_data = {
     .absolute_humidity = 0.0f,
     .pressure = BASE_PRES,
     .dew_point = 0.0f,
-    .mixing_ratio = 0.0f,
-    .feels_like = 0.0f
+    .mixing_ratio = 0.0f
 };
 
 /* Метки обзорного экрана */
-static lv_obj_t *overview_labels[7] = {NULL};
+static lv_obj_t *overview_labels[6] = {NULL};
 
 /* Слайды */
-static lv_obj_t *slides[7] = {NULL};
-static lv_obj_t *slide_titles[7] = {NULL};
-static lv_obj_t *slide_values[7] = {NULL};
+static lv_obj_t *slides[6] = {NULL};
+static lv_obj_t *slide_titles[6] = {NULL};
+static lv_obj_t *slide_values[6] = {NULL};
 static int current_slide = 0;
 
 /* Имена параметров */
 static const char *param_names[] = {
     "Temperature", "Humidity", "Abs. Humidity", "Pressure",
-    "Mixing Ratio", "Dew Point", "Feels Like"
+    "Mixing Ratio", "Dew Point"
 };
 
 /* Цвета параметров */
 static const lv_color_t param_colors[] = {
-    lv_color_hex(0xFF7777),  /* красный     — T    */
-    lv_color_hex(0x77AAFF),  /* синий       — RH   */
-    lv_color_hex(0x77DDAA),  /* зелёный     — AH   */
-    lv_color_hex(0xFFBB66),  /* оранжевый  — P    */
-    lv_color_hex(0xCC88FF),  /* фиолетовый  — X    */
-    lv_color_hex(0x66D9FF),  /* голубой     — Td   */
-    lv_color_hex(0xFF9955),  /* жёлто-оран — Feel */
+    lv_color_hex(0xFF7777),  /* красный    — T  */
+    lv_color_hex(0x77AAFF),  /* синий      — RH */
+    lv_color_hex(0x77DDAA),  /* зелёный    — AH */
+    lv_color_hex(0xFFBB66),  /* оранжевый  — P  */
+    lv_color_hex(0xCC88FF),  /* фиолетовый — X  */
+    lv_color_hex(0x66D9FF),  /* голубой    — Td */
 };
 
 /*
@@ -77,7 +75,7 @@ static const lv_color_t param_colors[] = {
  */
 static void switch_to_slide(int idx)
 {
-    if (idx < 0 || idx >= 7) return;
+    if (idx < 0 || idx >= 6) return;
     if (idx == current_slide) return;
     
     /* Скрыть текущий */
@@ -94,7 +92,7 @@ static void switch_to_slide(int idx)
 static void slide_auto_timer_cb(lv_timer_t *tm)
 {
     (void)tm;
-    switch_to_slide((current_slide + 1) % 7);
+    switch_to_slide((current_slide + 1) % 6);
 }
 
 /*
@@ -126,29 +124,6 @@ static float calc_dew_point(float temp_c, float rel_humidity)
     if (e <= 0.0f) return temp_c;
     float gamma = logf(e / 6.112f);
     return 243.12f * gamma / (17.62f - gamma);
-}
-
-/*
- * Ощущаемая температура (Heat Index, °C)
- */
-static float calc_feels_like(float temp_c, float rel_humidity)
-{
-    if (temp_c < 27.0f) return temp_c;
-    float tf = temp_c * 9.0f / 5.0f + 32.0f;
-    float rh = rel_humidity;
-    float hi = (-42.379f + 2.04901524f * tf + 10.14333127f * rh
-        - 0.22475541f * tf * rh - 0.00683783f * tf * tf
-        - 0.05481717f * rh * rh + 0.00122874f * tf * tf * rh
-        + 0.00085282f * tf * rh * rh - 0.00000199f * tf * tf * rh * rh);
-    if (rh < 13.0f && tf >= 80.0f && tf <= 112.0f) {
-        float adj = (rh - 13.0f) / 4.0f;
-        hi -= adj * (95.0f - tf) * 0.25f;
-    }
-    if (rh > 85.0f && tf >= 80.0f && tf <= 87.0f) {
-        float adj = (rh - 85.0f) / 10.0f;
-        hi += adj * (87.0f - tf) * 0.1f;
-    }
-    return (hi - 32.0f) * 5.0f / 9.0f;
 }
 
 /*
@@ -185,7 +160,6 @@ static void update_sensor_display(void)
     sensor_data.mixing_ratio = calc_mixing_ratio(
         sensor_data.temperature, sensor_data.relative_humidity, sensor_data.pressure);
     sensor_data.dew_point = calc_dew_point(sensor_data.temperature, sensor_data.relative_humidity);
-    sensor_data.feels_like = calc_feels_like(sensor_data.temperature, sensor_data.relative_humidity);
 
     /* Публикация для веб-сервера */
     web_server_set_sensors(&sensor_data);
@@ -209,9 +183,6 @@ static void update_sensor_display(void)
     snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.dew_point);
     lv_label_set_text(overview_labels[5], buf);
 
-    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.feels_like);
-    lv_label_set_text(overview_labels[6], buf);
-
     /* ---- Слайды (большие значения, однострочно) ---- */
     snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.temperature);
     lv_label_set_text(slide_values[0], buf);
@@ -230,14 +201,11 @@ static void update_sensor_display(void)
 
     snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.dew_point);
     lv_label_set_text(slide_values[5], buf);
-
-    snprintf(buf, sizeof(buf), "%.1f°C", sensor_data.feels_like);
-    lv_label_set_text(slide_values[6], buf);
 }
 
 /*
  * Создание обзорной панели (верхняя полоса)
- * Фиксированная сетка 3 колонки × 3 строки: 7 параметров +Feel по центру нижней строки.
+ * Фиксированная сетка 3 колонки × 2 строки: ровно 6 параметров.
  * Сетка (а не flex-wrap) даёт стабильные ряды: ячейки не «прыгают» при смене ширины текста.
  */
 static lv_obj_t *create_overview_panel(void)
@@ -253,27 +221,23 @@ static lv_obj_t *create_overview_panel(void)
     lv_obj_set_style_pad_column(panel, 0, LV_PART_MAIN);
 
     static lv_coord_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-    static lv_coord_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static lv_coord_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     lv_obj_set_grid_dsc_array(panel, col_dsc, row_dsc);
 
-    /* Порядок в сетке: (row, col) для каждого из 7 параметров */
-    static const int8_t grid_row[] = {0, 0, 0, 1, 1, 1, 2};
-    static const int8_t grid_col[] = {0, 1, 2, 0, 1, 2, 0};
-    static const int8_t grid_span[] = {1, 1, 1, 1, 1, 1, 3};
-
     const char *placeholder[] = {
-        "--.-°C", "--.-%", "--.--g/m3", "--.-hPa", "--.-g/kg", "--.-°C", "--.-°C"
+        "--.-°C", "--.-%", "--.-- g/m3", "--.- hPa", "--.- g/kg", "--.-°C"
     };
 
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 6; i++) {
         overview_labels[i] = lv_label_create(panel);
         lv_label_set_text(overview_labels[i], placeholder[i]);
         lv_obj_set_style_text_color(overview_labels[i], param_colors[i], LV_PART_MAIN);
         lv_obj_set_style_text_font(overview_labels[i], &lv_font_montserrat_14, LV_PART_MAIN);
         lv_obj_set_style_text_align(overview_labels[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        /* Сетка 3 колонки × 2 строки: row = i/3, col = i%3 */
         lv_obj_set_grid_cell(overview_labels[i],
-                             LV_GRID_ALIGN_STRETCH, grid_col[i], grid_span[i],
-                             LV_GRID_ALIGN_CENTER, grid_row[i], 1);
+                             LV_GRID_ALIGN_STRETCH, i % 3, 1,
+                             LV_GRID_ALIGN_CENTER, i / 3, 1);
     }
 
     return panel;
@@ -285,7 +249,7 @@ static lv_obj_t *create_overview_panel(void)
  */
 static void create_slides(void)
 {
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 6; i++) {
         /* Контейнер слайда — ниже обзорной панели */
         slides[i] = lv_obj_create(lv_scr_act());
         lv_obj_set_size(slides[i], LCD_WIDTH, LCD_HEIGHT - OVERVIEW_H);

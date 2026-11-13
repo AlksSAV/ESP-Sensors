@@ -13,7 +13,6 @@
     float pressure;
     float dew_point;
     float mixing_ratio;
-    float feels_like;
 } sensor_data_t;
 
 esp_err_t web_server_init(const char *ssid, const char *password, sensor_data_t *sd);

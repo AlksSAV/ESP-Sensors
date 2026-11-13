@@ -55,7 +55,6 @@ static const char HTML_PAGE[] =
 "    .sensor-card.pres   { border-left-color: #ffbb66; }"
 "    .sensor-card.mix    { border-left-color: #cc88ff; }"
 "    .sensor-card.dew    { border-left-color: #66d9ff; }"
-"    .sensor-card.feel   { border-left-color: #ff9955; }"
 "    .sensor-label { font-size: 0.85rem; opacity: 0.7; margin-bottom: 5px; }"
 "    .sensor-value { font-size: 2rem; font-weight: bold; }"
 "    .sensor-unit  { font-size: 1rem; opacity: 0.6; }"
@@ -90,10 +89,6 @@ static const char HTML_PAGE[] =
 "    <div class=\"sensor-label\">Dew Point</div>"
 "    <div class=\"sensor-value\" id=\"dew\">--.-</div>"
 "    <span class=\"sensor-unit\">°C</span></div>"
-"  <div class=\"sensor-card feel\">"
-"    <div class=\"sensor-label\">Feels Like</div>"
-"    <div class=\"sensor-value\" id=\"feel\">--.-</div>"
-"    <span class=\"sensor-unit\">°C</span></div>"
 "  <div class=\"status\">ESP32-C6 <span id=\"ip\">...</span></div>"
 "  <script>"
 "    function updateSensors() {"
@@ -104,7 +99,6 @@ static const char HTML_PAGE[] =
 "        document.getElementById('pres').textContent = data.pres.toFixed(1);"
 "        document.getElementById('mix').textContent = data.x.toFixed(1);"
 "        document.getElementById('dew').textContent = data.dew.toFixed(1);"
-"        document.getElementById('feel').textContent = data.feel.toFixed(1);"
 "      }).catch(() => { document.getElementById('temp').textContent = 'Err'; });"
 "    }"
 "    document.getElementById('ip').textContent = window.location.hostname;"
@@ -126,10 +120,10 @@ static esp_err_t sensors_handler(httpd_req_t *req) {
     web_server_get_sensors(&snapshot);
     char json[192];
     snprintf(json, sizeof(json),
-        "{\"temp\":%.1f,\"rh\":%.1f,\"ah\":%.2f,\"pres\":%.1f,\"x\":%.2f,\"dew\":%.1f,\"feel\":%.1f}",
+        "{\"temp\":%.1f,\"rh\":%.1f,\"ah\":%.2f,\"pres\":%.1f,\"x\":%.2f,\"dew\":%.1f}",
         snapshot.temperature, snapshot.relative_humidity,
         snapshot.absolute_humidity, snapshot.pressure,
-        snapshot.mixing_ratio, snapshot.dew_point, snapshot.feels_like);
+        snapshot.mixing_ratio, snapshot.dew_point);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, json);
     return ESP_OK;
@@ -195,7 +189,6 @@ static esp_err_t http_server_start(sensor_data_t *sdata) {
     g_sensor_data.pressure = sdata->pressure;
     g_sensor_data.mixing_ratio = sdata->mixing_ratio;
     g_sensor_data.dew_point = sdata->dew_point;
-    g_sensor_data.feels_like = sdata->feels_like;
     sensor_unlock();
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
