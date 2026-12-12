@@ -12,7 +12,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
 # Консоль на USB-Serial-JTAG (COM7 на плате Waveshare)
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
-# LVGL: использовать lv_conf.h (Kconfig отключён)
+# LVGL: CONFIG_LV_CONF_SKIP=y — lv_conf.h НЕ используется,
+# настройки берутся из Kconfig/sdkconfig (lv_conf_internal.h + lv_conf_kconfig.h)
 CONFIG_LV_CONF_SKIP=y
 
 # Включить шрифты Montserrat через Kconfig
