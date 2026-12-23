@@ -13,13 +13,14 @@
 #include <esp_netif.h>
 #include <lwip/err.h>
 #include <string.h>
+#include <stdio.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
 static const char *TAG = "web_server";
 /* Параметры точки доступа (AP); могут быть переопределены web_server_init() */
-static char WIFI_SSID[33] = "ESP-Sensors";
-static char WIFI_PASS[65] = "12345678";
+static char WIFI_SSID[33] = CONFIG_ESP_SENSORS_AP_SSID;
+static char WIFI_PASS[65] = CONFIG_ESP_SENSORS_AP_PASSWORD;
 
 static sensor_data_t g_sensor_data = {0};
 static httpd_handle_t http_server_handle = NULL;
@@ -32,6 +33,21 @@ static inline void sensor_lock(void) {
 
 static inline void sensor_unlock(void) {
     if (sensor_mutex) xSemaphoreGive(sensor_mutex);
+}
+
+static esp_err_t validate_ap_credentials(void) {
+    size_t ssid_len = strlen(WIFI_SSID);
+    size_t password_len = strlen(WIFI_PASS);
+
+    if (ssid_len == 0 || ssid_len > 32) {
+        ESP_LOGE(TAG, "Invalid AP SSID length: %u", (unsigned)ssid_len);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (password_len < 8 || password_len > 63) {
+        ESP_LOGE(TAG, "Invalid AP password length: %u", (unsigned)password_len);
+        return ESP_ERR_INVALID_ARG;
+    }
+    return ESP_OK;
 }
 
 static const char HTML_PAGE[] =
@@ -146,6 +162,11 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
 }
 
 static esp_err_t wifi_init_ap(void) {
+    esp_err_t credential_result = validate_ap_credentials();
+    if (credential_result != ESP_OK) {
+        return credential_result;
+    }
+
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -160,9 +181,9 @@ static esp_err_t wifi_init_ap(void) {
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
 
     wifi_config_t wc = {};
-    strncpy((char *)wc.ap.ssid, WIFI_SSID, sizeof(wc.ap.ssid) - 1);
+    snprintf((char *)wc.ap.ssid, sizeof(wc.ap.ssid), "%s", WIFI_SSID);
     wc.ap.ssid_len = strlen(WIFI_SSID);
-    strncpy((char *)wc.ap.password, WIFI_PASS, sizeof(wc.ap.password) - 1);
+    snprintf((char *)wc.ap.password, sizeof(wc.ap.password), "%s", WIFI_PASS);
     wc.ap.channel = 1;
     wc.ap.max_connection = 4;
     wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
@@ -206,10 +227,10 @@ static esp_err_t http_server_start(sensor_data_t *sdata) {
 esp_err_t web_server_init(const char *ssid, const char *password, sensor_data_t *sensor_data) {
     ESP_LOGI(TAG, "Initializing web server");
     if (ssid != NULL && strlen(ssid) > 0) {
-        strncpy((char *)WIFI_SSID, ssid, sizeof(WIFI_SSID) - 1);
+        snprintf(WIFI_SSID, sizeof(WIFI_SSID), "%s", ssid);
     }
     if (password != NULL && strlen(password) > 0) {
-        strncpy((char *)WIFI_PASS, password, sizeof(WIFI_PASS) - 1);
+        snprintf(WIFI_PASS, sizeof(WIFI_PASS), "%s", password);
     }
     if (wifi_init_ap() != ESP_OK) {
         ESP_LOGE(TAG, "AP init failed");

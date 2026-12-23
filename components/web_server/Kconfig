@@ -1,0 +1,15 @@
+menu "ESP-Sensors Web Server"
+
+    config ESP_SENSORS_AP_SSID
+        string "Wi-Fi AP SSID"
+        default "ESP-Sensors"
+        help
+            SSID broadcast by the ESP32-C6 access point.
+
+    config ESP_SENSORS_AP_PASSWORD
+        string "Wi-Fi AP password"
+        default "12345678"
+        help
+            WPA2 password for the access point. It must contain 8 to 63 characters.
+
+endmenu

@@ -9,7 +9,7 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
 
-# Консоль на USB-Serial-JTAG (COM7 на плате Waveshare)
+# Консоль на USB-Serial-JTAG на плате Waveshare
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # LVGL: CONFIG_LV_CONF_SKIP=y — lv_conf.h НЕ используется,
@@ -19,3 +19,11 @@ CONFIG_LV_CONF_SKIP=y
 # Включить шрифты Montserrat через Kconfig
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
+
+# Обменять байты RGB565 для ST7789 через SPI
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_COLOR_16_SWAP=y
+
+# Параметры точки доступа Wi-Fi
+CONFIG_ESP_SENSORS_AP_SSID="ESP-Sensors"
+CONFIG_ESP_SENSORS_AP_PASSWORD="12345678"

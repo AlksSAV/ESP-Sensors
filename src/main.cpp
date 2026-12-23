@@ -13,6 +13,7 @@
 #include <esp_log.h>
 #include <driver/gpio.h>
 #include <math.h>
+#include <stdio.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include "display_driver.h"
