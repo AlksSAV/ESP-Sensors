@@ -63,8 +63,10 @@ ESP32-C6 устройство с LCD 1.47" дисплеем и веб-интер
 
 ## Веб-интерфейс
 
-Устройство поднимает точку доступа **`ESP-Sensors`** (пароль `12345678`),
-IP-адрес **192.168.4.1**:
+Устройство поднимает точку доступа с SSID и паролем, заданными в Kconfig:
+`ESP-Sensors` / `12345678` используются по умолчанию.
+Изменить их можно через `idf.py menuconfig` или `pio run -t menuconfig`
+в разделе `ESP-Sensors Web Server`. IP-адрес точки доступа: **192.168.4.1**.
 
 - **`/`** — HTML-страница с карточками данных (автообновление каждые 2 сек)
 - **`/api/sensors`** — JSON API: `{"temp":26.0,"rh":45.0,"ah":10.25,"pres":1013.2,"x":9.60,"dew":13.4}`
@@ -73,7 +75,7 @@ IP-адрес **192.168.4.1**:
 
 - **Плата**: Waveshare ESP32-C6-LCD-1.47 (ESP32-C6FH4, 4 MB Flash)
 - **Дисплей**: ST7789, физически 172×320, используется в ландшафтной ориентации **320×172** (MADCTL=0x60), 16-bit color (SPI)
-- **Интерфейс**: USB-Serial/JTAG (консоль на COM7)
+- **Интерфейс**: USB-Serial/JTAG (последовательный порт определяется автоматически)
 
 ### Пины дисплея
 
@@ -146,7 +148,7 @@ python -m platformio run --target upload
 Файл `dist/ESP-Sensors-factory.bin` — полный образ (bootloader + partitions + app):
 
 ```powershell
-python -m esptool --chip esp32c6 --port COM7 write_flash 0x0 dist/ESP-Sensors-factory.bin
+python -m esptool --chip esp32c6 write_flash 0x0 dist/ESP-Sensors-factory.bin
 ```
 
 Либо через **Flash Download Tool** от Espressif: ESP32-C6, `ESP-Sensors-factory.bin` со смещением `0x0`.

@@ -44,50 +44,71 @@ static esp_err_t lcd_spi_write_data(const uint8_t *data, size_t len)
 
 static esp_err_t lcd_init_commands(void)
 {
+    esp_err_t err;
+
     /* Sleep Out */
-    lcd_spi_write_command(0x11);
+    err = lcd_spi_write_command(0x11);
+    if (err != ESP_OK) return err;
     vTaskDelay(pdMS_TO_TICKS(120));
 
     /* Memory Access Control — RGB, поворот 90° (портрет → ландшафт) */
-    lcd_spi_write_command(0x36);
+    err = lcd_spi_write_command(0x36);
+    if (err != ESP_OK) return err;
     uint8_t mac = 0x60;  /* MX=0, MY=1, MV=1, ML=0, RGB=1 → 90° */
-    lcd_spi_write_data(&mac, 1);
+    err = lcd_spi_write_data(&mac, 1);
+    if (err != ESP_OK) return err;
 
     /* Pixel Format Set — 16 bit (RGB565) */
-    lcd_spi_write_command(0x3A);
+    err = lcd_spi_write_command(0x3A);
+    if (err != ESP_OK) return err;
     uint8_t pixfmt = 0x05;
-    lcd_spi_write_data(&pixfmt, 1);
+    err = lcd_spi_write_data(&pixfmt, 1);
+    if (err != ESP_OK) return err;
 
     /* --- Полная инициализация ST7789 (по Waveshare) --- */
     uint8_t d;
-    lcd_spi_write_command(0xB0); d = 0x00; lcd_spi_write_data(&d, 1); d = 0xE8; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xB2); uint8_t b2[5] = {0x0C, 0x0C, 0x00, 0x33, 0x33}; lcd_spi_write_data(b2, 5);
-    lcd_spi_write_command(0xB7); d = 0x35; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xBB); d = 0x35; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xC0); d = 0x2C; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xC2); d = 0x01; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xC3); d = 0x13; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xC4); d = 0x20; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xC6); d = 0x0F; lcd_spi_write_data(&d, 1);
-    lcd_spi_write_command(0xD0); uint8_t d0[2] = {0xA4, 0xA1}; lcd_spi_write_data(d0, 2);
-    lcd_spi_write_command(0xD6); d = 0xA1; lcd_spi_write_data(&d, 1);
+    err = lcd_spi_write_command(0xB0); if (err != ESP_OK) return err;
+    d = 0x00; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    d = 0xE8; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xB2); if (err != ESP_OK) return err;
+    uint8_t b2[5] = {0x0C, 0x0C, 0x00, 0x33, 0x33};
+    err = lcd_spi_write_data(b2, 5); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xB7); if (err != ESP_OK) return err;
+    d = 0x35; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xBB); if (err != ESP_OK) return err;
+    d = 0x35; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xC0); if (err != ESP_OK) return err;
+    d = 0x2C; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xC2); if (err != ESP_OK) return err;
+    d = 0x01; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xC3); if (err != ESP_OK) return err;
+    d = 0x13; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xC4); if (err != ESP_OK) return err;
+    d = 0x20; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xC6); if (err != ESP_OK) return err;
+    d = 0x0F; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xD0); if (err != ESP_OK) return err;
+    uint8_t d0[2] = {0xA4, 0xA1};
+    err = lcd_spi_write_data(d0, 2); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xD6); if (err != ESP_OK) return err;
+    d = 0xA1; err = lcd_spi_write_data(&d, 1); if (err != ESP_OK) return err;
 
     /* Гамма-кривые */
-    lcd_spi_write_command(0xE0);
+    err = lcd_spi_write_command(0xE0); if (err != ESP_OK) return err;
     uint8_t e0[14] = {0xF0, 0x00, 0x04, 0x04, 0x04, 0x05, 0x29, 0x33, 0x3E, 0x38, 0x12, 0x12, 0x28, 0x30};
-    lcd_spi_write_data(e0, 14);
-    lcd_spi_write_command(0xE1);
+    err = lcd_spi_write_data(e0, 14); if (err != ESP_OK) return err;
+    err = lcd_spi_write_command(0xE1); if (err != ESP_OK) return err;
     uint8_t e1[14] = {0xF0, 0x07, 0x0A, 0x0D, 0x0B, 0x07, 0x28, 0x33, 0x3E, 0x36, 0x14, 0x14, 0x29, 0x32};
-    lcd_spi_write_data(e1, 14);
+    err = lcd_spi_write_data(e1, 14); if (err != ESP_OK) return err;
 
     /* Display Inversion On */
-    lcd_spi_write_command(0x21);
+    err = lcd_spi_write_command(0x21); if (err != ESP_OK) return err;
     /* Sleep Out */
-    lcd_spi_write_command(0x11);
+    err = lcd_spi_write_command(0x11); if (err != ESP_OK) return err;
     vTaskDelay(pdMS_TO_TICKS(120));
 
     /* Display On */
-    lcd_spi_write_command(0x29);
+    err = lcd_spi_write_command(0x29); if (err != ESP_OK) return err;
     vTaskDelay(pdMS_TO_TICKS(100));
 
     return ESP_OK;
@@ -118,15 +139,35 @@ static void lcd_fill_screen(uint16_t color)
         uint16_t y1 = LCD_OFFSET_Y + y;
         uint16_t y2 = LCD_OFFSET_Y + y + h - 1;
 
-        lcd_spi_write_command(0x2A);
+        esp_err_t err = lcd_spi_write_command(0x2A);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "fill column command y=%u err=%d", y, err);
+            continue;
+        }
         uint8_t col[4] = { (uint8_t)(x1 >> 8), (uint8_t)(x1 & 0xFF), (uint8_t)(x2 >> 8), (uint8_t)(x2 & 0xFF) };
-        lcd_spi_write_data(col, 4);
+        err = lcd_spi_write_data(col, 4);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "fill column data y=%u err=%d", y, err);
+            continue;
+        }
 
-        lcd_spi_write_command(0x2B);
+        err = lcd_spi_write_command(0x2B);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "fill row command y=%u err=%d", y, err);
+            continue;
+        }
         uint8_t row[4] = { (uint8_t)(y1 >> 8), (uint8_t)(y1 & 0xFF), (uint8_t)(y2 >> 8), (uint8_t)(y2 & 0xFF) };
-        lcd_spi_write_data(row, 4);
+        err = lcd_spi_write_data(row, 4);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "fill row data y=%u err=%d", y, err);
+            continue;
+        }
 
-        lcd_spi_write_command(0x2C);
+        err = lcd_spi_write_command(0x2C);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "fill memory-write command y=%u err=%d", y, err);
+            continue;
+        }
         lcd_dc_control(true);
 
         spi_transaction_t t = {
@@ -150,7 +191,11 @@ esp_err_t display_init(void)
     bus_cfg.quadwp_io_num = -1;
     bus_cfg.quadhd_io_num = -1;
     bus_cfg.max_transfer_sz = LCD_WIDTH * 40 * sizeof(uint16_t); /* 172*40*2 = 13760 байт */
-    ESP_ERROR_CHECK(spi_bus_initialize(LCD_HOST_SPI, &bus_cfg, SPI_DMA_CH_AUTO));
+    esp_err_t err = spi_bus_initialize(LCD_HOST_SPI, &bus_cfg, SPI_DMA_CH_AUTO);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SPI bus initialization failed: %d", err);
+        return err;
+    }
 
     spi_device_interface_config_t dev_cfg = {};
     dev_cfg.mode = 0;
@@ -158,7 +203,11 @@ esp_err_t display_init(void)
     dev_cfg.spics_io_num = (gpio_num_t)LCD_PIN_CS;
     dev_cfg.queue_size = 7;
     dev_cfg.flags = SPI_DEVICE_HALFDUPLEX;
-    ESP_ERROR_CHECK(spi_bus_add_device(LCD_HOST_SPI, &dev_cfg, &spi_handle));
+    err = spi_bus_add_device(LCD_HOST_SPI, &dev_cfg, &spi_handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SPI device initialization failed: %d", err);
+        return err;
+    }
 
     /* GPIO: DC, RST (BL управляется через LEDC отдельно) */
     gpio_config_t io_conf = {};
@@ -167,7 +216,11 @@ esp_err_t display_init(void)
     io_conf.pin_bit_mask = (1ULL << LCD_PIN_DC) | (1ULL << LCD_PIN_RST);
     io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
     io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
-    ESP_ERROR_CHECK(gpio_config(&io_conf));
+    err = gpio_config(&io_conf);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "GPIO configuration failed: %d", err);
+        return err;
+    }
 
     /* Сброс дисплея */
     gpio_set_level((gpio_num_t)LCD_PIN_RST, 0);
@@ -176,10 +229,18 @@ esp_err_t display_init(void)
     vTaskDelay(pdMS_TO_TICKS(100));
 
     /* Инициализация контроллера */
-    lcd_init_commands();
+    err = lcd_init_commands();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "ST7789 initialization failed: %d", err);
+        return err;
+    }
 
     /* Яркость 50% */
-    display_backlight_set(LCD_BACKLIGHT_BRIGHTNESS);
+    err = display_backlight_set(LCD_BACKLIGHT_BRIGHTNESS);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Backlight initialization failed: %d", err);
+        return err;
+    }
 
     ESP_LOGI(TAG, "LCD initialized successfully");
     return ESP_OK;
@@ -207,15 +268,19 @@ esp_err_t display_backlight_set(uint8_t brightness)
             .freq_hz         = 1000,
             .clk_cfg         = LEDC_AUTO_CLK,
         };
-        ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
+        esp_err_t err = ledc_timer_config(&ledc_timer);
+        if (err != ESP_OK) return err;
 
-        ESP_ERROR_CHECK(ledc_channel_config(&ledc_conf));
+        err = ledc_channel_config(&ledc_conf);
+        if (err != ESP_OK) return err;
         ledc_initialized = true;
     }
 
     /* Обновляем duty без повторного конфигурирования пина */
-    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, brightness));
-    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
+    esp_err_t err = ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, brightness);
+    if (err != ESP_OK) return err;
+    err = ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+    if (err != ESP_OK) return err;
     return ESP_OK;
 }
 
@@ -223,6 +288,7 @@ esp_err_t display_backlight_set(uint8_t brightness)
 
 void display_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p)
 {
+    esp_err_t err;
     uint16_t w = area->x2 - area->x1 + 1;
     uint16_t h = area->y2 - area->y1 + 1;
     size_t size = w * h * sizeof(lv_color_t);
@@ -233,23 +299,48 @@ void display_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *col
     uint16_t y2 = area->y2 + LCD_OFFSET_Y;
 
     /* Column Address Set (с учётом offset X) */
-    lcd_spi_write_command(0x2A);
+    err = lcd_spi_write_command(0x2A);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Flush column command failed: %d", err);
+        lv_disp_flush_ready(drv);
+        return;
+    }
     uint8_t col[4] = {
         (uint8_t)(x1 >> 8), (uint8_t)(x1 & 0xFF),
         (uint8_t)(x2 >> 8), (uint8_t)(x2 & 0xFF),
     };
-    lcd_spi_write_data(col, 4);
+    err = lcd_spi_write_data(col, 4);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Flush column data failed: %d", err);
+        lv_disp_flush_ready(drv);
+        return;
+    }
 
     /* Row Address Set */
-    lcd_spi_write_command(0x2B);
+    err = lcd_spi_write_command(0x2B);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Flush row command failed: %d", err);
+        lv_disp_flush_ready(drv);
+        return;
+    }
     uint8_t row[4] = {
         (uint8_t)(y1 >> 8), (uint8_t)(y1 & 0xFF),
         (uint8_t)(y2 >> 8), (uint8_t)(y2 & 0xFF),
     };
-    lcd_spi_write_data(row, 4);
+    err = lcd_spi_write_data(row, 4);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Flush row data failed: %d", err);
+        lv_disp_flush_ready(drv);
+        return;
+    }
 
     /* Memory Write */
-    lcd_spi_write_command(0x2C);
+    err = lcd_spi_write_command(0x2C);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Flush memory-write command failed: %d", err);
+        lv_disp_flush_ready(drv);
+        return;
+    }
     lcd_dc_control(true);
 
     /* Отправляем пиксели одним транзактом */
@@ -257,7 +348,10 @@ void display_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *col
         .length = size * 8,
         .tx_buffer = (uint8_t *)color_p,
     };
-    spi_device_polling_transmit(spi_handle, &t);
+    err = spi_device_polling_transmit(spi_handle, &t);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Flush pixel transfer failed: %d", err);
+    }
 
     lv_disp_flush_ready(drv);
 }
